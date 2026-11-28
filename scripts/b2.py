@@ -49,11 +49,21 @@ def authorize() -> dict:
     r.raise_for_status()
     data = r.json()
     storage = data["apiInfo"]["storageApi"]
-    allowed = storage.get("allowed", {})
-    bucket_id = allowed.get("bucketId")
+    allowed = storage.get("allowed", {}) or {}
     api_url = storage["apiUrl"]
     token = data["authorizationToken"]
     account_id = data["accountId"]
+
+    # B2 v4 `allowed` uses `buckets`[{id,name}], NOT `bucketId`; accept v3 too.
+    allowed_buckets = allowed.get("buckets") or []
+    bucket_id = allowed.get("bucketId") or next(
+        (b.get("id") for b in allowed_buckets if b.get("name") == bucket_name), None
+    )
+    if not bucket_id and len(allowed_buckets) == 1:
+        bucket_id = allowed_buckets[0].get("id")
+    # a bucket-restricted key without an explicit name is unambiguous
+    if not bucket_id and len(allowed_buckets) >= 1:
+        bucket_id = allowed_buckets[0].get("id")
 
     if not bucket_id:
         rr = requests.post(
